@@ -58,7 +58,7 @@
         <label class="full">料理名・食材（わかる範囲で）<textarea id="mealDescription" rows="2" placeholder="例：ご飯、焼き鮭、味噌汁"></textarea></label>
         <label class="full">油・調味料のメモ<textarea id="seasoningNote" rows="2" placeholder="例：サラダ油 小さじ2、醤油 小さじ1"></textarea></label>
         <div id="seasoningAddedBox" class="nutrition-result full hidden" aria-live="polite"></div>
-        <div class="full callout">写真の栄養推定にはAIサービスの設定が必要です。設定後は「写真を分析」で料理・栄養の推定値を取得し、調味料メモの内容を確認してから保存できます。</div>
+        <div class="full callout">「写真を分析」を押すと、写真・料理名/食材・調味料メモがCloudflare AIへ送信され、栄養の概算が返ります。AI利用でCloudflareの料金が発生する場合があります。WorkerのAI設定完了後に利用できます。推定値は目安なので、内容を確認・修正してから保存してください。</div>
         <div class="button-row full"><button type="button" id="analyzeBtn" class="secondary">写真を分析</button><button type="submit">食事を保存</button></div>
         <div id="nutritionResult" class="nutrition-result full hidden" aria-live="polite"></div>
         <p id="mealMessage" class="message full" aria-live="polite"></p>
