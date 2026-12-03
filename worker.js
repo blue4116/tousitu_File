@@ -113,8 +113,13 @@ function parseModelJson(result) {
   const text = result?.response ?? result?.result ?? result?.choices?.[0]?.message?.content;
   if (typeof text === "object" && text !== null) return text;
   if (typeof text !== "string") throw new Error("AI response was empty");
-  const cleaned = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
-  return JSON.parse(cleaned);
+  const cleaned = text.trim().replaceAll(String.fromCharCode(96), "").replace(/^json\s*/i, "");
+  try { return JSON.parse(cleaned); }
+  catch {
+    const start = cleaned.indexOf("{"), end = cleaned.lastIndexOf("}");
+    if (start < 0 || end <= start) throw new Error("AI response did not contain JSON");
+    return JSON.parse(cleaned.slice(start, end + 1));
+  }
 }
 
 function normalizeNutrition(value) {
@@ -176,10 +181,8 @@ async function analyzeFood(request, env) {
           { type: "image_url", image_url: { url: dataUri } }
         ]
       }],
-      response_format: { type: "json_object" },
       max_tokens: 500,
-      temperature: 0.2,
-      reasoning_effort: "low"
+      temperature: 0.2
     });
     return json(normalizeNutrition(parseModelJson(result)));
   } catch (error) {
