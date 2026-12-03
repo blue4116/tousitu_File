@@ -142,6 +142,15 @@
 
     <section id="tab-history" class="panel tab-panel hidden">
       <div class="section-head"><div><p class="eyebrow">YOUR RECORDS</p><h2>最近の記録</h2></div><button id="refreshBtn" class="secondary">更新</button></div>
+      <section class="charts-section" aria-labelledby="chartsHeading">
+        <h3 id="chartsHeading">記録のグラフ</h3>
+        <p class="muted">記録した順番ではなく、測定日時の古いものから新しいものへ並べて表示します。</p>
+        <div class="chart-grid">
+          <div id="glucoseChart" class="chart-card"></div>
+          <div id="weightChart" class="chart-card"></div>
+          <div id="carbsChart" class="chart-card chart-card-wide"></div>
+        </div>
+      </section>
       <div id="historyList" class="history-list"><p class="muted">記録はまだありません。</p></div>
     </section>
     <p class="safety-note">このアプリは記録・振り返りを支援するもので、診断や治療の代わりではありません。食事目標・血糖値の目標・薬やインスリンの調整は、医療従事者と相談してください。</p>

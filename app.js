@@ -382,6 +382,7 @@ function renderAll() {
     ...glucoseRecords.map(r=>({kind:"血糖値",date:r.measured_at,title:`血糖値：${r.glucose_mg_dl} mg/dL`,detail:`${r.timing||""} · ${r.related_meal||""} ${r.note||""}`,id:r.id,table:"glucose_records"})),
     ...bodyRecords.map(r=>({kind:"体組成",date:r.measured_at,title:`体重：${r.weight_kg} kg`,detail:`体脂肪率 ${r.body_fat_pct??"未記録"}% · 筋肉量 ${r.muscle_kg??"未記録"} kg ${r.note||""}`,id:r.id,table:"body_records"}))
   ].sort((a,b)=>new Date(b.date)-new Date(a.date)).slice(0,60);
+  renderCharts();
   const list=$("historyList"); list.innerHTML="";
   if(!items.length){list.innerHTML='<p class="muted">記録はまだありません。</p>';return;}
   for(const item of items){
@@ -393,6 +394,63 @@ function renderAll() {
     const del=document.createElement("button");del.className="delete-btn";del.textContent="削除";del.addEventListener("click",()=>deleteRecord(item.table,item.id));
     el.append(main,del);list.append(el);
   }
+}
+
+function renderCharts() {
+  const glucose=glucoseRecords.map(record=>({date:record.measured_at,value:Number(record.glucose_mg_dl)}));
+  const weight=bodyRecords.map(record=>({date:record.measured_at,value:Number(record.weight_kg)}));
+  const carbsByDay=new Map();
+  for(const meal of meals){
+    const time=Date.parse(meal.eaten_at);
+    if(!Number.isFinite(time)) continue;
+    const day=new Date(time).toLocaleDateString("sv-SE");
+    carbsByDay.set(day,(carbsByDay.get(day)||0)+num(meal.carbs_g));
+  }
+  const dailyCarbs=Array.from(carbsByDay,([date,value])=>({date,value}));
+  renderTimeSeriesChart("glucoseChart",glucose,{title:"血糖値",unit:"mg/dL",color:"#c45b42",empty:"血糖値の記録がまだありません。"});
+  renderTimeSeriesChart("weightChart",weight,{title:"体重",unit:"kg",color:"#287b68",empty:"体重の記録がまだありません。"});
+  renderTimeSeriesChart("carbsChart",dailyCarbs,{title:"1日の炭水化物",unit:"g",color:"#4977a8",empty:"食事の記録がまだありません。",wide:true});
+}
+
+function renderTimeSeriesChart(containerId,source,options) {
+  const container=$(containerId),title=options.title,unit=options.unit,color=options.color;
+  const points=source.map(point=>({time:Date.parse(point.date),value:Number(point.value)}))
+    .filter(point=>Number.isFinite(point.time)&&Number.isFinite(point.value)&&point.value>=0)
+    .sort((a,b)=>a.time-b.time);
+  container.classList.toggle("chart-card-wide",!!options.wide);
+  if(!points.length){
+    container.innerHTML="<h4>"+escapeHtml(title)+"</h4><p class=\"muted\">"+escapeHtml(options.empty)+"</p>";
+    return;
+  }
+  const width=720,height=250,left=58,right=18,top=20,bottom=44;
+  const plotWidth=width-left-right,plotHeight=height-top-bottom;
+  let minY=Math.min(...points.map(point=>point.value)),maxY=Math.max(...points.map(point=>point.value));
+  if(minY===maxY){const pad=Math.max(Math.abs(minY)*0.08,1);minY=Math.max(0,minY-pad);maxY+=pad;}
+  else {const pad=(maxY-minY)*0.12;minY=Math.max(0,minY-pad);maxY+=pad;}
+  const minX=points[0].time,maxX=points[points.length-1].time;
+  const x=time=>left+(maxX===minX?plotWidth/2:(time-minX)/(maxX-minX)*plotWidth);
+  const y=value=>top+(maxY-value)/(maxY-minY)*plotHeight;
+  const ticks=Array.from({length:5},(_,i)=>minY+(maxY-minY)*i/4);
+  const formatValue=value=>Number(value.toFixed(value>=100?0:1)).toLocaleString("ja-JP");
+  const formatDate=time=>new Date(time).toLocaleDateString("ja-JP",{month:"numeric",day:"numeric"});
+  const labelCount=Math.min(points.length,5);
+  const dateTicks=Array.from({length:labelCount},(_,i)=>{
+    const index=labelCount===1?0:Math.round(i*(points.length-1)/(labelCount-1));
+    return points[index];
+  });
+  const grid=ticks.map(value=>"<g><line x1=\""+left+"\" y1=\""+y(value)+"\" x2=\""+(width-right)+"\" y2=\""+y(value)+"\" class=\"chart-gridline\"/><text x=\""+(left-8)+"\" y=\""+(y(value)+4)+"\" text-anchor=\"end\" class=\"chart-axis-label\">"+formatValue(value)+"</text></g>").join("");
+  const dateLabels=dateTicks.map((point,index)=>{
+    const anchor=index===0?"start":index===dateTicks.length-1?"end":"middle";
+    return "<text x=\""+x(point.time)+"\" y=\""+(height-14)+"\" text-anchor=\""+anchor+"\" class=\"chart-axis-label\">"+formatDate(point.time)+"</text>";
+  }).join("");
+  const line=points.map(point=>x(point.time)+","+y(point.value)).join(" ");
+  const circles=points.map(point=>"<circle cx=\""+x(point.time)+"\" cy=\""+y(point.value)+"\" r=\"4\" fill=\""+color+"\"><title>"+formatDate(point.time)+" "+formatValue(point.value)+" "+unit+"</title></circle>").join("");
+  const first=points[0],last=points[points.length-1];
+  container.innerHTML="<h4>"+escapeHtml(title)+"</h4><p class=\"chart-range\">"+formatDate(first.time)+" → "+formatDate(last.time)+" ・ "+points.length+"件</p>"+
+    "<svg class=\"time-series-chart\" viewBox=\"0 0 "+width+" "+height+"\" role=\"img\" aria-label=\""+escapeHtml(title)+"の時系列グラフ。"+points.length+"件。古い記録から新しい記録の順です。\">"+
+    grid+"<line x1=\""+left+"\" y1=\""+top+"\" x2=\""+left+"\" y2=\""+(height-bottom)+"\" class=\"chart-axis\"/><line x1=\""+left+"\" y1=\""+(height-bottom)+"\" x2=\""+(width-right)+"\" y2=\""+(height-bottom)+"\" class=\"chart-axis\"/>"+
+    "<polyline points=\""+line+"\" fill=\"none\" stroke=\""+color+"\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>"+circles+dateLabels+"</svg>"+
+    "<p class=\"chart-latest\">最新："+formatValue(last.value)+" "+unit+"</p>";
 }
 $("refreshBtn").addEventListener("click",loadRecords);
 
