@@ -1,0 +1,8 @@
+name = "diabetes-support-api"
+main = "worker.js"
+compatibility_date = "2026-12-04"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "diabetes-support-db"
+database_id = "25df7ec2-841d-4a55-bdec-6366866681b5"

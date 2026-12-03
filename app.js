@@ -2,8 +2,9 @@
  * Supabase URL / anon key はプロジェクト設定後に入力してください。
  * service_role key や AI API の秘密鍵をこのファイルに書かないでください。
  */
-const SUPABASE_URL = "YOUR_SUPABASE_URL";
-const SUPABASE_ANON_KEY = "YOUR_SUPABASE_ANON_KEY";
+const SUPABASE_URL = "https://tctkhemzqvfvxlgmppqe.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_did2Q9iMxhcVNvYN_hXrFw_Ks_kaT4J";
+const API_URL = "https://diabetes-support-api.minase-dess.workers.dev";
 const supabaseReady = window.supabase && SUPABASE_URL.startsWith("https://") && !SUPABASE_URL.includes("YOUR_") && !SUPABASE_ANON_KEY.includes("YOUR_");
 const db = supabaseReady ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
 
@@ -100,9 +101,23 @@ if (db) {
 } else showApp();
 
 async function getRows(table) {
-  const {data,error} = await db.from(table).select("*").order("created_at", {ascending:false}).limit(300);
-  if (error) throw error;
-  return data || [];
+  return apiRequest(table);
+}
+async function apiRequest(path, {method="GET", body} = {}) {
+  if (!db) throw new Error("Supabaseの設定がありません。");
+  const {data:{session}} = await db.auth.getSession();
+  if (!session?.access_token) throw new Error("ログインし直してください。");
+  const response = await fetch(`${API_URL}/api/${path}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${session.access_token}`,
+      ...(body ? {"Content-Type":"application/json"} : {})
+    },
+    ...(body ? {body:JSON.stringify(body)} : {})
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || `保存先との通信に失敗しました（${response.status}）。`);
+  return result;
 }
 async function loadRecords() {
   if (!db || !currentUser) return;
@@ -118,8 +133,13 @@ async function loadRecords() {
 }
 async function insertRecord(table, payload, messageId) {
   if (!db || !currentUser) { setMessage(messageId, "保存するにはログインしてください。", true); return false; }
-  const {error} = await db.from(table).insert({...payload, user_id:currentUser.id});
-  if (error) { console.error(error); setMessage(messageId, "保存できませんでした。データベース設定を確認してください: " + error.message, true); return false; }
+  try {
+    await apiRequest(table, {method:"POST", body:payload});
+  } catch (error) {
+    console.error(error);
+    setMessage(messageId, "保存できませんでした: " + error.message, true);
+    return false;
+  }
   await loadRecords();
   setMessage(messageId, "保存しました。");
   return true;
@@ -333,8 +353,8 @@ function optionalNum(id) { const v=$(id).value.trim(); return v===""?null:Number
 
 async function deleteRecord(table,id) {
   if (!confirm("この記録を削除しますか？")) return;
-  const {error}=await db.from(table).delete().eq("id",id);
-  if (error) { alert("削除できませんでした: "+error.message); return; }
+  try { await apiRequest(`${table}/${encodeURIComponent(id)}`, {method:"DELETE"}); }
+  catch (error) { alert("削除できませんでした: "+error.message); return; }
   await loadRecords();
 }
 function renderAll() {
