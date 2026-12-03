@@ -1,6 +1,6 @@
 name = "diabetes-support-api"
 main = "worker.js"
-compatibility_date = "2026-12-04"
+compatibility_date = "2026-12-03"
 
 [[d1_databases]]
 binding = "DB"
