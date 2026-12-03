@@ -502,4 +502,33 @@ function startReminderLoop() {
 }
 fillReminders();
 initCarbsTab();
+
+/* Android install prompt and iPhone Safari home-screen guidance. */
+let installPromptEvent = null;
+const installButton = $("installAppBtn");
+const installHelp = $("installHelp");
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const isStandalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+if (isIOS && !isStandalone) installButton.classList.remove("hidden");
+window.addEventListener("beforeinstallprompt", event => {
+  event.preventDefault();
+  installPromptEvent = event;
+  installButton.classList.remove("hidden");
+});
+installButton.addEventListener("click", async () => {
+  if (installPromptEvent) {
+    installPromptEvent.prompt();
+    await installPromptEvent.userChoice;
+    installPromptEvent = null;
+    return;
+  }
+  if (isIOS) {
+    installHelp.textContent = "iPhoneではSafariの共有ボタンを押し、「ホーム画面に追加」を選んでください。追加後はホーム画面のアイコンから開けます。";
+    installHelp.classList.remove("hidden");
+  }
+});
+window.addEventListener("appinstalled", () => {
+  installButton.classList.add("hidden");
+  installHelp.classList.add("hidden");
+});
 if("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("./sw.js").catch(console.warn);

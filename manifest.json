@@ -1,10 +1,17 @@
 {
+  "id": "./",
   "name": "糖尿病改善サポート",
   "short_name": "健康サポート",
   "description": "食事・血糖値・体重・体組成の記録を支援します。",
   "start_url": "./",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
   "background_color": "#f5f8f6",
   "theme_color": "#176b5b",
-  "icons": []
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
 }
