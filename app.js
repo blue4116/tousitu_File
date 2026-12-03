@@ -5,6 +5,7 @@
 const SUPABASE_URL = "https://tctkhemzqvfvxlgmppqe.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_did2Q9iMxhcVNvYN_hXrFw_Ks_kaT4J";
 const API_URL = "https://diabetes-support-api.minase-dess.workers.dev";
+const AUTH_REDIRECT_URL = new URL("./", window.location.href).toString();
 const supabaseReady = window.supabase && SUPABASE_URL.startsWith("https://") && !SUPABASE_URL.includes("YOUR_") && !SUPABASE_ANON_KEY.includes("YOUR_");
 const db = supabaseReady ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
 
@@ -13,6 +14,11 @@ let currentUser = null;
 let meals = [], glucoseRecords = [], bodyRecords = [];
 let analysisResult = null;
 let reminderTimer = null;
+const MAX_MEAL_PHOTOS = 4;
+const MAX_MEAL_PHOTO_BYTES = 8 * 1024 * 1024;
+const MAX_MEAL_PHOTO_FILE_BYTES = 2 * 1024 * 1024;
+let photoPreviewUrls = [];
+let preparedMealPhotos = [];
 const CARB_GOAL_KEY = "diabetes-support-carb-goal-v1";
 /* 調味料の早見データ。100gあたりの炭水化物（≒糖質：調味料は食物繊維がほぼ0）とカロリー、
    小さじ1・大さじ1の重さ（g）。日本食品標準成分表（八訂）増補2023年をもとにした目安で、
@@ -58,27 +64,72 @@ function setActiveTab(name) {
 }
 document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => setActiveTab(b.dataset.tab)));
 
+function explainAuthError(error) {
+  const code = String(error?.code || error?.name || "").toLowerCase();
+  const message = String(error?.message || "").toLowerCase();
+  if (code.includes("email_address_not_authorized") || message.includes("email address not authorized")) return "Supabaseの標準メール送信では、この宛先に確認メールを送れません。全員に届けるには、SupabaseにカスタムSMTPを設定してください。";
+  if (code.includes("over_email_send_rate_limit") || message.includes("email rate limit")) return "確認メールの送信上限に達しました。しばらく待つか、カスタムSMTPの設定後に再送してください。";
+  if (code.includes("email_not_confirmed") || message.includes("email not confirmed")) return "確認メールのリンクを開いてから、もう一度ログインしてください。";
+  if (code.includes("invalid_credentials") || code.includes("user_not_found")) return "メールアドレスまたはパスワードを確認してください。";
+  if (code.includes("email_exists") || code.includes("user_already_exists")) return "このメールアドレスは登録済みの可能性があります。ログインするか、確認メールを再送してください。";
+  if (code.includes("email_address_invalid") || message.includes("invalid email")) return "メールアドレスの形式を確認してください。";
+  if (code.includes("weak_password") || message.includes("password should be at least")) return "パスワードは6文字以上で入力してください。";
+  if (code.includes("signup_disabled")) return "現在、新規登録が停止されています。Supabaseの「新規ユーザー登録」設定を確認してください。";
+  if (message.includes("failed to fetch") || message.includes("network")) return "通信できませんでした。インターネット接続を確認して、もう一度お試しください。";
+  return error?.message || "処理に失敗しました。入力内容と通信状態を確認して、もう一度お試しください。";
+}
+
 async function authAction(mode) {
   if (!db) { setMessage("authMessage", "Supabase設定がまだです。READMEの手順でURLと公開キーを設定してください。", true); return; }
   const email = $("email").value.trim(), password = $("password").value;
   if (!email || password.length < 6) { setMessage("authMessage", "メールアドレスと6文字以上のパスワードを入力してください。", true); return; }
+  const buttons = [$("loginBtn"), $("signupBtn"), $("resendConfirmationBtn")];
+  buttons.forEach(button => button.disabled = true);
   setMessage("authMessage", "処理中です…");
-  const result = mode === "signup"
-    ? await db.auth.signUp({email, password})
-    : await db.auth.signInWithPassword({email, password});
-  if (result.error) { setMessage("authMessage", result.error.message, true); return; }
-  if (mode === "signup" && !result.data.session) {
-    setMessage("authMessage", "登録しました。受信メールの確認リンクを開いてからログインしてください。");
-  } else {
+  try {
+    const result = mode === "signup"
+      ? await db.auth.signUp({email, password, options:{emailRedirectTo:AUTH_REDIRECT_URL}})
+      : await db.auth.signInWithPassword({email, password});
+    if (result.error) throw result.error;
+    if (mode === "signup" && !result.data.session) {
+      $("resendConfirmationBtn").classList.remove("hidden");
+      const likelyExisting = result.data.user?.identities?.length === 0;
+      setMessage("authMessage", likelyExisting
+        ? "このメールアドレスは登録済みの可能性があります。ログインするか、未確認の場合は確認メールを再送してください。"
+        : "登録情報を受け付けました。確認メールのリンクを開いてからログインしてください。メールが届かない場合は、迷惑メールとSupabaseのメール送信設定を確認してください。");
+      return;
+    }
     currentUser = result.data.user;
     await loadRecords();
     showApp();
     setMessage("authMessage", "ログインしました。");
     startReminderLoop();
+  } catch (error) {
+    console.error("Authentication failed", error?.code || error?.name || "unknown");
+    const code = String(error?.code || "").toLowerCase();
+    if (code.includes("email_exists") || code.includes("user_already_exists") || code.includes("email_not_confirmed")) {
+      $("resendConfirmationBtn").classList.remove("hidden");
+    }
+    setMessage("authMessage", explainAuthError(error), true);
+  } finally {
+    buttons.forEach(button => button.disabled = false);
   }
 }
 $("authForm").addEventListener("submit", e => { e.preventDefault(); authAction("login"); });
 $("signupBtn").addEventListener("click", () => authAction("signup"));
+$("resendConfirmationBtn").addEventListener("click", async () => {
+  const email = $("email").value.trim();
+  if (!db || !email) { setMessage("authMessage", "確認メールを送るメールアドレスを入力してください。", true); return; }
+  const button = $("resendConfirmationBtn"); button.disabled = true;
+  setMessage("authMessage", "確認メールを再送しています…");
+  try {
+    const {error} = await db.auth.resend({type:"signup",email,options:{emailRedirectTo:AUTH_REDIRECT_URL}});
+    if (error) throw error;
+    setMessage("authMessage", "再送を受け付けました。受信箱と迷惑メールを確認してください。届かない場合は、Supabaseの標準メール送信制限が原因の可能性があります。");
+  } catch (error) {
+    setMessage("authMessage", explainAuthError(error), true);
+  } finally { button.disabled = false; }
+});
 $("logoutBtn").addEventListener("click", async () => {
   if (db) await db.auth.signOut();
   currentUser = null; meals=[]; glucoseRecords=[]; bodyRecords=[]; showApp(); renderAll();
@@ -145,23 +196,109 @@ async function insertRecord(table, payload, messageId) {
   return true;
 }
 
-$("mealPhoto").addEventListener("change", () => {
-  const file = $("mealPhoto").files[0];
-  if (!file) { $("photoPreviewWrap").classList.add("hidden"); return; }
-  if (!file.type.startsWith("image/")) { setMessage("mealMessage","画像ファイルを選択してください。",true); return; }
-  $("photoPreview").src = URL.createObjectURL(file);
+function selectedMealPhotos() { return preparedMealPhotos; }
+async function removeUploadedPhotos(bucket,paths) {
+  if (!paths.length) return;
+  try {
+    const {error}=await bucket.remove(paths);
+    if (error) console.warn("Uploaded photos could not be cleaned up.");
+  } catch { console.warn("Uploaded photos could not be cleaned up."); }
+}
+function validateMealPhotos(files) {
+  if (files.length > MAX_MEAL_PHOTOS) return `写真は最大${MAX_MEAL_PHOTOS}枚まで選べます。`;
+  if (files.some(file => !["image/jpeg","image/png","image/webp"].includes(file.type))) return "JPEG・PNG・WebP形式の写真を選んでください。";
+  if (files.reduce((sum,file)=>sum+file.size,0) > MAX_MEAL_PHOTO_BYTES) return "写真の合計サイズは8MB以下にしてください。枚数を減らすか、写真を小さくしてお試しください。";
+  return "";
+}
+async function prepareMealPhoto(file) {
+  const supported = ["image/jpeg","image/png","image/webp"].includes(file.type);
+  if (supported && file.size <= MAX_MEAL_PHOTO_FILE_BYTES) return file;
+  const sourceUrl = URL.createObjectURL(file);
+  let bitmap = null, image = null;
+  try {
+    if ("createImageBitmap" in window) {
+      try { bitmap = await createImageBitmap(file); } catch { /* Safari may need the image-element fallback. */ }
+    }
+    if (!bitmap) {
+      image = await new Promise((resolve,reject) => {
+        const img = new Image(); img.onload=()=>resolve(img); img.onerror=()=>reject(new Error("画像を開けませんでした。")); img.src=sourceUrl;
+      });
+    }
+    const width = bitmap?.width || image.naturalWidth, height = bitmap?.height || image.naturalHeight;
+    if (!width || !height) throw new Error("画像サイズを読み取れませんでした。");
+    const scale = Math.min(1,1800/Math.max(width,height));
+    const canvas = document.createElement("canvas"); canvas.width=Math.round(width*scale); canvas.height=Math.round(height*scale);
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("この写真を変換できませんでした。");
+    context.drawImage(bitmap || image,0,0,canvas.width,canvas.height);
+    let blob = null;
+    for (const quality of [0.86,0.74,0.62,0.5]) {
+      blob = await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",quality));
+      if (blob && blob.size <= MAX_MEAL_PHOTO_FILE_BYTES) break;
+    }
+    if (!blob || blob.size > MAX_MEAL_PHOTO_FILE_BYTES) throw new Error("写真を2MB以下に圧縮できませんでした。");
+    const baseName = file.name.replace(/\.[^.]+$/,"" ).replace(/[^a-zA-Z0-9._-]/g,"_") || "meal-photo";
+    return new File([blob],`${baseName}.jpg`,{type:"image/jpeg",lastModified:Date.now()});
+  } finally {
+    if (bitmap) bitmap.close();
+    URL.revokeObjectURL(sourceUrl);
+  }
+}
+function clearPhotoPreviews() {
+  photoPreviewUrls.forEach(url => URL.revokeObjectURL(url));
+  photoPreviewUrls = [];
+  $("photoPreviewGrid").replaceChildren();
+}
+$("mealPhoto").addEventListener("change", async () => {
+  const originals = Array.from($("mealPhoto").files || []);
+  preparedMealPhotos = [];
+  clearPhotoPreviews();
+  if (!originals.length) { $("photoPreviewWrap").classList.add("hidden"); return; }
+  if (originals.length > MAX_MEAL_PHOTOS) {
+    $("mealPhoto").value = "";
+    $("photoPreviewWrap").classList.add("hidden");
+    setMessage("mealMessage",`写真は最大${MAX_MEAL_PHOTOS}枚まで選べます。`,true);
+    return;
+  }
+  $("mealPhoto").disabled = true;
+  document.querySelectorAll("#mealForm button").forEach(button=>button.disabled=true);
+  setMessage("mealMessage","写真を準備しています…");
+  try {
+    for (const file of originals) preparedMealPhotos.push(await prepareMealPhoto(file));
+    const problem = validateMealPhotos(preparedMealPhotos);
+    if (problem) throw new Error(problem);
+  } catch (error) {
+    preparedMealPhotos = []; $("mealPhoto").value = ""; $("photoPreviewWrap").classList.add("hidden");
+    setMessage("mealMessage",error.message || "写真を読み込めませんでした。",true);
+    return;
+  } finally {
+    $("mealPhoto").disabled = false;
+    document.querySelectorAll("#mealForm button").forEach(button=>button.disabled=false);
+  }
+  const files = selectedMealPhotos();
+  files.forEach(file => {
+    const url = URL.createObjectURL(file); photoPreviewUrls.push(url);
+    const figure = document.createElement("figure"); figure.className = "photo-preview-item";
+    const image = document.createElement("img"); image.src = url; image.alt = "選択した食事写真"; image.className = "photo-preview";
+    const caption = document.createElement("figcaption"); caption.textContent = file.name;
+    figure.append(image,caption); $("photoPreviewGrid").append(figure);
+  });
   $("photoPreviewWrap").classList.remove("hidden");
   analysisResult = null;
+  $("nutritionResult").classList.add("hidden");
+  setMessage("mealMessage",`${files.length}枚を準備しました（合計 ${Math.ceil(files.reduce((sum,file)=>sum+file.size,0)/1024)}KB）。`);
 });
 $("analyzeBtn").addEventListener("click", async () => {
-  const file = $("mealPhoto").files[0];
-  if (!file) { setMessage("mealMessage","先に食事の写真を選択してください。",true); return; }
+  const files = selectedMealPhotos();
+  if (!files.length) { setMessage("mealMessage","先に食事の写真を1枚以上選択してください。",true); return; }
+  const photoProblem = validateMealPhotos(files);
+  if (photoProblem) { setMessage("mealMessage",photoProblem,true); return; }
   if (!db || !currentUser) { setMessage("mealMessage","写真の栄養推定を使うには、Supabase設定とログインが必要です。",true); return; }
   const btn = $("analyzeBtn"); btn.disabled = true; btn.textContent = "分析中…";
   try {
     const {data: {session}} = await db.auth.getSession();
     const form = new FormData();
-    form.append("photo", file);
+    files.forEach(file => form.append("photo", file));
     form.append("description", $("mealDescription").value);
     form.append("seasoning_note", $("seasoningNote").value);
     // 写真は認証済みWorkerへ送信。AI呼び出しと費用管理はサーバー側で行う。
@@ -291,13 +428,25 @@ function escapeHtml(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"
 
 $("mealForm").addEventListener("submit", async e => {
   e.preventDefault();
-  const file = $("mealPhoto").files[0];
-  let photoPath = null;
-  if (file && db && currentUser) {
-    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g,"_");
-    photoPath = `${currentUser.id}/${Date.now()}-${safeName}`;
-    const {error} = await db.storage.from("meal-photos").upload(photoPath,file,{upsert:false,contentType:file.type});
-    if (error) { setMessage("mealMessage","写真を保存できませんでした。Storageの設定を確認してください: "+error.message,true); return; }
+  const files = selectedMealPhotos();
+  const photoProblem = validateMealPhotos(files);
+  if (photoProblem) { setMessage("mealMessage",photoProblem,true); return; }
+  const uploadedPhotoPaths = [];
+  const photoBucket = db && currentUser ? db.storage.from("meal-photos") : null;
+  if (files.length && photoBucket) {
+    try {
+      for (const file of files) {
+        const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g,"_");
+        const photoPath = `${currentUser.id}/${crypto.randomUUID()}-${safeName}`;
+        const {error} = await photoBucket.upload(photoPath,file,{upsert:false,contentType:file.type});
+        if (error) throw error;
+        uploadedPhotoPaths.push(photoPath);
+      }
+    } catch (error) {
+      await removeUploadedPhotos(photoBucket,uploadedPhotoPaths);
+      setMessage("mealMessage","写真を保存できませんでした。Supabase Storageのバケット・権限設定を確認してください。",true);
+      return;
+    }
   }
   const result = analysisResult || {};
   // 調味料換算の分は、AI推定を使っていないときだけ加算する（二重計上を避ける）。
@@ -312,7 +461,7 @@ $("mealForm").addEventListener("submit", async e => {
     meal_type:$("mealType").value,
     description:$("mealDescription").value.trim(),
     seasoning_note:$("seasoningNote").value.trim(),
-    photo_path:photoPath,
+    photo_path:uploadedPhotoPaths.length ? JSON.stringify(uploadedPhotoPaths) : null,
     dish_name:result.dish_name || null,
     calories_kcal:calories,
     carbs_g:carbs, protein_g:protein, fat_g:fat, fiber_g:num(result.fiber_g),
@@ -320,8 +469,10 @@ $("mealForm").addEventListener("submit", async e => {
     is_ai_estimate:!!analysisResult
   };
   if (await insertRecord("meals",payload,"mealMessage")) {
-    $("mealForm").reset(); $("mealAt").value=localDateTimeValue(); $("photoPreviewWrap").classList.add("hidden"); $("nutritionResult").classList.add("hidden"); analysisResult=null;
+    $("mealForm").reset(); preparedMealPhotos=[]; $("mealAt").value=localDateTimeValue(); clearPhotoPreviews(); $("photoPreviewWrap").classList.add("hidden"); $("nutritionResult").classList.add("hidden"); analysisResult=null;
     pendingSeasonings = []; renderSeasoningAddedBox();
+  } else if (uploadedPhotoPaths.length) {
+    await removeUploadedPhotos(photoBucket,uploadedPhotoPaths);
   }
 });
 

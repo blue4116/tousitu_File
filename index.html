@@ -30,7 +30,7 @@
     <form id="authForm" class="form-grid">
       <label>メールアドレス<input id="email" type="email" autocomplete="email" required placeholder="name@example.com"></label>
       <label>パスワード<input id="password" type="password" autocomplete="current-password" minlength="6" required placeholder="6文字以上"></label>
-      <div class="button-row"><button type="submit" id="loginBtn">ログイン</button><button type="button" id="signupBtn" class="secondary">新規登録</button></div>
+      <div class="button-row"><button type="submit" id="loginBtn">ログイン</button><button type="button" id="signupBtn" class="secondary">新規登録</button><button type="button" id="resendConfirmationBtn" class="secondary hidden">確認メールを再送</button></div>
     </form>
     <p id="authMessage" class="message" aria-live="polite"></p>
   </section>
@@ -58,12 +58,12 @@
       <form id="mealForm" class="form-grid">
         <label>日付・時刻<input id="mealAt" type="datetime-local" required></label>
         <label>食事の種類<select id="mealType"><option>朝食</option><option>昼食</option><option>夕食</option><option>間食</option></select></label>
-        <label class="full">食事の写真<input id="mealPhoto" type="file" accept="image/*"></label>
-        <div id="photoPreviewWrap" class="full hidden"><img id="photoPreview" alt="選択した食事写真" class="photo-preview"></div>
+        <label class="full">食事の写真（最大4枚・自動圧縮後に合計8MBまで）<input id="mealPhoto" type="file" accept="image/*" multiple></label>
+        <div id="photoPreviewWrap" class="full hidden"><div id="photoPreviewGrid" class="photo-preview-grid"></div></div>
         <label class="full">料理名・食材（わかる範囲で）<textarea id="mealDescription" rows="2" placeholder="例：ご飯、焼き鮭、味噌汁"></textarea></label>
         <label class="full">油・調味料のメモ<textarea id="seasoningNote" rows="2" placeholder="例：サラダ油 小さじ2、醤油 小さじ1"></textarea></label>
         <div id="seasoningAddedBox" class="nutrition-result full hidden" aria-live="polite"></div>
-        <div class="full callout">「写真を分析」を押すと、写真・料理名/食材・調味料メモがCloudflare AIへ送信され、栄養の概算が返ります。AI利用でCloudflareの料金が発生する場合があります。WorkerのAI設定完了後に利用できます。推定値は目安なので、内容を確認・修正してから保存してください。</div>
+        <div class="full callout">選んだ写真は同じ食事の別角度としてまとめて分析します。スマートフォンの大きな写真は自動で小さくします（最大4枚・合計8MB）。「写真を分析」を押すと写真・料理名/食材・調味料メモがCloudflare AIへ送信されます。AI利用でCloudflareの料金が発生する場合があります。推定値は目安なので、内容を確認・修正してから保存してください。</div>
         <div class="button-row full"><button type="button" id="analyzeBtn" class="secondary">写真を分析</button><button type="submit">食事を保存</button></div>
         <div id="nutritionResult" class="nutrition-result full hidden" aria-live="polite"></div>
         <p id="mealMessage" class="message full" aria-live="polite"></p>

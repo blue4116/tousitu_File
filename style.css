@@ -14,3 +14,7 @@ input,select,textarea{font-size:16px}
 main{padding-bottom:calc(18px + env(safe-area-inset-bottom))}
 footer{padding-bottom:calc(18px + env(safe-area-inset-bottom))}
 @media(max-width:760px){.topbar{padding:calc(18px + env(safe-area-inset-top)) 18px 18px}.account-area{width:100%;flex-wrap:wrap}.install-help{margin:10px 12px 0;padding:10px 12px}}
+.photo-preview-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px}
+.photo-preview-item{min-width:0;margin:0}
+.photo-preview-item .photo-preview{width:100%;height:150px;object-fit:cover}
+.photo-preview-item figcaption{overflow:hidden;margin-top:4px;color:var(--muted);font-size:.78rem;text-overflow:ellipsis;white-space:nowrap}

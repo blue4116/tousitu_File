@@ -150,18 +150,20 @@ async function analyzeFood(request, env) {
   try { form = await request.formData(); }
   catch { return json({ error: "写真データを読み取れませんでした。" }, 400); }
 
-  const photo = form.get("photo");
-  if (!(photo instanceof File) || !["image/jpeg", "image/png", "image/webp"].includes(photo.type)) {
-    return json({ error: "JPEG・PNG・WebP形式の写真を選んでください。" }, 400);
+  const photos = form.getAll("photo");
+  if (photos.length < 1 || photos.some(photo => !(photo instanceof File) || !["image/jpeg", "image/png", "image/webp"].includes(photo.type))) {
+    return json({ error: "JPEG・PNG・WebP形式の写真を1枚以上選んでください。" }, 400);
   }
-  if (photo.size <= 0 || photo.size > 8 * 1024 * 1024) {
-    return json({ error: "写真は8MB以下にしてください。" }, 413);
+  if (photos.length > 4) return json({ error: "一度に分析できる写真は4枚までです。" }, 413);
+  const totalPhotoBytes = photos.reduce((sum,photo)=>sum+photo.size,0);
+  if (photos.some(photo => photo.size <= 0) || totalPhotoBytes > 8 * 1024 * 1024) {
+    return json({ error: "写真の合計サイズは8MB以下にしてください。" }, 413);
   }
 
   const description = String(form.get("description") || "").trim().slice(0, 1000);
   const seasoningNote = String(form.get("seasoning_note") || "").trim().slice(0, 1000);
   const prompt = [
-    "日本語で回答してください。食事写真を見て、写真に写っている料理について1人分の栄養を概算してください。",
+    "日本語で回答してください。同じ食事を撮った複数の写真がある場合は、別角度の写真として見比べ、料理や量を重複して数えず1人分の栄養を概算してください。",
     "食材や分量が不確かな場合は控えめな推定にし、notesに不確かさを書いてください。見えない油・砂糖・調味料を断定したり、入力メモの内容を栄養値へ加算したりしないでください。",
     "入力された料理説明は参考情報です。調味料メモは利用者が入力した別記録であり、この写真推定の数値には含めないでください。",
     "医学的な診断、治療、薬やインスリンの助言はしないでください。",
@@ -172,13 +174,16 @@ async function analyzeFood(request, env) {
   ].filter(Boolean).join("\n");
 
   try {
-    const dataUri = `data:${photo.type};base64,${bytesToBase64(new Uint8Array(await photo.arrayBuffer()))}`;
+    const imageParts = await Promise.all(photos.map(async photo => ({
+      type: "image_url",
+      image_url: { url: `data:${photo.type};base64,${bytesToBase64(new Uint8Array(await photo.arrayBuffer()))}` }
+    })));
     const result = await env.AI.run("@cf/qwen/qwen3.8-27b", {
       messages: [{
         role: "user",
         content: [
           { type: "text", text: prompt },
-          { type: "image_url", image_url: { url: dataUri } }
+          ...imageParts
         ]
       }],
       max_tokens: 500,

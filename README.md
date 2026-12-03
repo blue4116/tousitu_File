@@ -6,7 +6,7 @@
 ## 含まれる機能
 - メールアドレスとパスワードによる新規登録・ログイン
 - アカウント別の食事・血糖値・体重/体組成データ保存
-- 食事写真のアップロード（private Storage）
+- 食事写真を最大4枚選択・AIにまとめて分析し、private Storageに保存（合計8MBまで）
 - 料理・調味料メモ欄、栄養推定結果の編集欄
 - 血糖値（mg/dL）と測定タイミングの記録
 - 体重、体脂肪率、筋肉量、体水分率、内臓脂肪レベル、BMI
@@ -27,6 +27,13 @@
 このアプリには、Supabase Project URL、publishable key、Cloudflare Worker URLが設定されています。publishable keyはブラウザーで使う公開用キーです。`service_role`キーやパスワードを `app.js` やGitHubに書かないでください。
 
 SupabaseのAuthentication > URL Configurationには、GitHub PagesのURL `https://blue4116.github.io/tousitu_File/` がSite URLとRedirect URLとして登録されています。新規登録後にメール確認を求められた場合は、確認メールを開いてからアプリへ戻り、ログインしてください。
+
+### 新規登録と確認メール
+Supabaseの「新規ユーザー登録」とメール認証は有効です。確認メールが送られなかった原因は「Confirm email」がオフだったことでした。現在は有効に変更しています。アプリは確認リンクを開いた後、GitHub Pagesのアプリへ戻るURLを指定して登録します。
+
+また、Authentication > Emails > SMTP settingsではカスタムSMTPが未設定です。Supabaseの標準メール送信は、プロジェクト組織のメンバーのアドレスに限られ、送信上限もあります。組織メンバー以外にも確認メールを届けるには、Resend・Brevoなどのメール配信サービスで送信元を準備し、そのSMTP情報をSupabaseの設定画面にだけ入力してください。SMTPパスワードはアプリのコード、GitHub、チャットへ貼らないでください。
+
+アプリには「確認メールを再送」ボタンと、宛先制限・送信上限などの日本語案内があります。メールが届かない場合は、迷惑メールを確認し、SupabaseのAuthentication > Logsで送信エラーを確認してください。
 
 ## 2. 記録の保存先
 食事・血糖値・体組成の記録は、Cloudflare Worker `diabetes-support-api` を通してD1 `diabetes-support-db` に保存します。Workerは毎回Supabase Authにアクセストークンを確認し、確認できたユーザーIDだけで読み書きします。D1のテーブルは既に作成済みです。SupabaseのPostgres用テーブル作成SQLを実行する必要はありません。
@@ -49,7 +56,7 @@ Workerをコードからデプロイする場合は、ルートの `worker.js` �
 - 更新が反映されないときは、アプリを完全に閉じて再度開いてください。ホーム画面から削除して再追加すると、古い画面キャッシュも消去できます。
 
 ## 4. 写真の保存
-写真は記録データとは別にSupabase Storageへ保存します。写真アップロードを使う場合に限り、Supabase SQL Editorで `supabase_schema.sql` を実行して、非公開の `meal-photos` バケットとユーザー別ポリシーを作成してください。記録一覧からの写真再表示や画像の削除連動は未実装です。
+写真のクラウド保存を有効にするには、Supabase SQL Editorで `supabase_photo_storage.sql` を実行し、非公開の `meal-photos` バケットと本人フォルダだけに制限する権限を作成してください。現在、Supabase Storageにはバケットがありません。1食分の写真パスは既存D1のテキスト欄にJSON配列として保存するため、D1のテーブル変更は不要です。記録一覧からの写真再表示や画像の削除連動は未実装です。
 
 ## 5. 写真分析AI
 WorkerにはWorkers AIのバインディング名 `AI` が必要です。コードからデプロイする場合は、`wrangler.toml` の `[ai] binding = "AI"` 設定を使います。Cloudflareダッシュボードからデプロイする場合は、Workerの「設定」>「バインディング」>「追加」>「Workers AI」で変数名を `AI` にして保存・再デプロイします。
