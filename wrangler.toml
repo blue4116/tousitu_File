@@ -6,3 +6,6 @@ compatibility_date = "2026-12-04"
 binding = "DB"
 database_name = "diabetes-support-db"
 database_id = "25df7ec2-841d-4a55-bdec-6366866681b5"
+
+[ai]
+binding = "AI"

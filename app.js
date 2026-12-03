@@ -159,19 +159,22 @@ $("analyzeBtn").addEventListener("click", async () => {
   if (!db || !currentUser) { setMessage("mealMessage","写真の栄養推定を使うには、Supabase設定とログインが必要です。",true); return; }
   const btn = $("analyzeBtn"); btn.disabled = true; btn.textContent = "分析中…";
   try {
-    // Edge Functionは秘密鍵をサーバー側に保持。クライアントへAIキーを置かない。
     const {data: {session}} = await db.auth.getSession();
     const form = new FormData();
     form.append("photo", file);
     form.append("description", $("mealDescription").value);
     form.append("seasoning_note", $("seasoningNote").value);
-    const response = await fetch(`${SUPABASE_URL}/functions/v1/analyze-food`, {
+    // 写真は認証済みWorkerへ送信。AI呼び出しと費用管理はサーバー側で行う。
+    const response = await fetch(`${API_URL}/api/analyze-food`, {
       method:"POST",
-      headers:{Authorization:`Bearer ${session.access_token}`, apikey:SUPABASE_ANON_KEY},
+      headers:{Authorization:`Bearer ${session.access_token}`},
       body:form
     });
-    const data = await response.json();
+    const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "写真分析に失敗しました。");
+    if (!data || typeof data.dish_name !== "string" || !Number.isFinite(Number(data.carbs_g))) {
+      throw new Error("AIの返答を読み取れませんでした。もう一度お試しください。");
+    }
     analysisResult = data;
     renderAnalysis(data);
     setMessage("mealMessage","推定が完了しました。料理名・量・調味料を確認してから保存してください。");

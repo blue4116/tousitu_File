@@ -101,6 +101,93 @@ async function verifySupabaseToken(request) {
   return user && typeof user.id === "string" ? { id: user.id, email: user.email || null } : null;
 }
 
+function bytesToBase64(bytes) {
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
+
+function parseModelJson(result) {
+  const text = result?.response ?? result?.result ?? result?.choices?.[0]?.message?.content;
+  if (typeof text === "object" && text !== null) return text;
+  if (typeof text !== "string") throw new Error("AI response was empty");
+  const cleaned = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+  return JSON.parse(cleaned);
+}
+
+function normalizeNutrition(value) {
+  const numeric = (key, max) => {
+    const n = Number(value?.[key]);
+    if (!Number.isFinite(n) || n < 0 || n > max) throw new Error("AI returned an invalid nutrition value");
+    return Math.round(n * 10) / 10;
+  };
+  const dishName = typeof value?.dish_name === "string" ? value.dish_name.trim().slice(0, 120) : "";
+  const notes = typeof value?.notes === "string" ? value.notes.trim().slice(0, 800) : "";
+  if (!dishName) throw new Error("AI did not identify a dish");
+  return {
+    dish_name: dishName,
+    calories_kcal: numeric("calories_kcal", 20000),
+    carbs_g: numeric("carbs_g", 3000),
+    protein_g: numeric("protein_g", 3000),
+    fat_g: numeric("fat_g", 3000),
+    fiber_g: numeric("fiber_g", 3000),
+    notes: [notes, "写真からの概算です。量・材料・調理油は写真だけでは確定できません。保存前に確認してください。"].filter(Boolean).join(" ")
+  };
+}
+
+async function analyzeFood(request, env) {
+  if (!env.AI || typeof env.AI.run !== "function") {
+    return json({ error: "Cloudflare Workers AIの接続がまだです。Workerの設定でWorkers AIバインディング「AI」を追加してください。" }, 503);
+  }
+  let form;
+  try { form = await request.formData(); }
+  catch { return json({ error: "写真データを読み取れませんでした。" }, 400); }
+
+  const photo = form.get("photo");
+  if (!(photo instanceof File) || !["image/jpeg", "image/png", "image/webp"].includes(photo.type)) {
+    return json({ error: "JPEG・PNG・WebP形式の写真を選んでください。" }, 400);
+  }
+  if (photo.size <= 0 || photo.size > 8 * 1024 * 1024) {
+    return json({ error: "写真は8MB以下にしてください。" }, 413);
+  }
+
+  const description = String(form.get("description") || "").trim().slice(0, 1000);
+  const seasoningNote = String(form.get("seasoning_note") || "").trim().slice(0, 1000);
+  const prompt = [
+    "日本語で回答してください。食事写真を見て、写真に写っている料理について1人分の栄養を概算してください。",
+    "食材や分量が不確かな場合は控えめな推定にし、notesに不確かさを書いてください。見えない油・砂糖・調味料を断定したり、入力メモの内容を栄養値へ加算したりしないでください。",
+    "入力された料理説明は参考情報です。調味料メモは利用者が入力した別記録であり、この写真推定の数値には含めないでください。",
+    "医学的な診断、治療、薬やインスリンの助言はしないでください。",
+    "次のJSONだけを返してください。すべての数値は0以上の数値（単位なし）です：",
+    '{"dish_name":"料理名","calories_kcal":0,"carbs_g":0,"protein_g":0,"fat_g":0,"fiber_g":0,"notes":"量や材料など推定上の注意"}',
+    description ? `利用者の料理説明（参考）: ${description}` : "",
+    seasoningNote ? `利用者の調味料メモ（数値に含めない）: ${seasoningNote}` : ""
+  ].filter(Boolean).join("\n");
+
+  try {
+    const dataUri = `data:${photo.type};base64,${bytesToBase64(new Uint8Array(await photo.arrayBuffer()))}`;
+    const result = await env.AI.run("@cf/qwen/qwen3.8-27b", {
+      messages: [{
+        role: "user",
+        content: [
+          { type: "text", text: prompt },
+          { type: "image_url", image_url: { url: dataUri } }
+        ]
+      }],
+      response_format: { type: "json_object" },
+      max_tokens: 500,
+      temperature: 0.2,
+      reasoning_effort: "low"
+    });
+    return json(normalizeNutrition(parseModelJson(result)));
+  } catch (error) {
+    console.error("Food analysis failed", error instanceof Error ? error.message : "unknown error");
+    return json({ error: "写真の分析に失敗しました。時間をおいて再度お試しください。" }, 502);
+  }
+}
+
 export default {
   async fetch(request, env) {
     const origin = request.headers.get("Origin");
@@ -126,6 +213,10 @@ export default {
     if (!user) return json({ error: "ログインの有効期限が切れています。再ログインしてください。" }, 401);
 
     const parts = url.pathname.slice("/api/".length).split("/").filter(Boolean);
+    if (parts.length === 1 && parts[0] === "analyze-food" && request.method === "POST") {
+      return analyzeFood(request, env);
+    }
+
     const table = parts[0];
     if (!["meals", "glucose_records", "body_records"].includes(table)) return json({ error: "Not Found" }, 404);
 
