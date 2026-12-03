@@ -5,7 +5,9 @@
 const SUPABASE_URL = "https://tctkhemzqvfvxlgmppqe.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_did2Q9iMxhcVNvYN_hXrFw_Ks_kaT4J";
 const API_URL = "https://diabetes-support-api.minase-dess.workers.dev";
-const AUTH_REDIRECT_URL = new URL("./", window.location.href).toString();
+// Keep email confirmation links on the real GitHub Pages app, even if signup
+// starts from a cached, preview, or otherwise nested URL.
+const AUTH_REDIRECT_URL = "https://blue4116.github.io/tousitu_File/";
 const supabaseReady = window.supabase && SUPABASE_URL.startsWith("https://") && !SUPABASE_URL.includes("YOUR_") && !SUPABASE_ANON_KEY.includes("YOUR_");
 const db = supabaseReady ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
 

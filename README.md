@@ -26,7 +26,7 @@
 ## 1. 接続設定
 このアプリには、Supabase Project URL、publishable key、Cloudflare Worker URLが設定されています。publishable keyはブラウザーで使う公開用キーです。`service_role`キーやパスワードを `app.js` やGitHubに書かないでください。
 
-SupabaseのAuthentication > URL Configurationには、GitHub PagesのURL `https://blue4116.github.io/tousitu_File/` がSite URLとRedirect URLとして登録されています。新規登録後にメール確認を求められた場合は、確認メールを開いてからアプリへ戻り、ログインしてください。
+SupabaseのAuthentication > URL Configurationには、GitHub PagesのURL `https://blue4116.github.io/tousitu_File/` がSite URLとRedirect URLとして登録されています。アプリもこのURLを確認メールの戻り先として明示的に指定します。新規登録後は新しく届いた確認メールを開き、アプリへ戻ってログインしてください。以前に届いたメールのリンクは、古い戻り先を含む場合があるため、アプリで確認メールを再送してください。
 
 ### 新規登録と確認メール
 Supabaseの「新規ユーザー登録」とメール認証は有効です。確認メールが送られなかった原因は「Confirm email」がオフだったことでした。現在は有効に変更しています。アプリは確認リンクを開いた後、GitHub Pagesのアプリへ戻るURLを指定して登録します。
