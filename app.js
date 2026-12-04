@@ -69,7 +69,7 @@ document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () =>
 function explainAuthError(error) {
   const code = String(error?.code || error?.name || "").toLowerCase();
   const message = String(error?.message || "").toLowerCase();
-  if (code.includes("email_address_not_authorized") || message.includes("email address not authorized")) return "Supabaseの標準メール送信では、この宛先に確認メールを送れません。全員に届けるには、SupabaseにカスタムSMTPを設定してください。";
+  if (code.includes("email_address_not_authorized") || message.includes("email address not authorized")) return "この宛先には確認メールを送れません。キャリアメール固有の問題ではなく、現在のSupabase標準送信はプロジェクトのメンバー宛に限られています。外部宛の送信サービスをSupabaseに設定してください。";
   if (code.includes("over_email_send_rate_limit") || message.includes("email rate limit")) return "確認メールの送信上限に達しました。しばらく待つか、カスタムSMTPの設定後に再送してください。";
   if (code.includes("email_not_confirmed") || message.includes("email not confirmed")) return "確認メールのリンクを開いてから、もう一度ログインしてください。";
   if (code.includes("invalid_credentials") || code.includes("user_not_found")) return "メールアドレスまたはパスワードを確認してください。";

@@ -32,6 +32,7 @@
       <label>パスワード<input id="password" type="password" autocomplete="current-password" minlength="6" required placeholder="6文字以上"></label>
       <div class="button-row"><button type="submit" id="loginBtn">ログイン</button><button type="button" id="signupBtn" class="secondary">新規登録</button><button type="button" id="resendConfirmationBtn" class="secondary hidden">確認メールを再送</button></div>
     </form>
+    <p class="muted">現在、確認メールの外部送信設定がありません。キャリアメールなどプロジェクト外のアドレスで登録するには、Supabaseのメール送信サービス設定が必要です。</p>
     <p id="authMessage" class="message" aria-live="polite"></p>
   </section>
 
@@ -60,10 +61,10 @@
         <label>食事の種類<select id="mealType"><option>朝食</option><option>昼食</option><option>夕食</option><option>間食</option></select></label>
         <label class="full">食事の写真（最大4枚・自動圧縮後に合計8MBまで）<input id="mealPhoto" type="file" accept="image/*" multiple></label>
         <div id="photoPreviewWrap" class="full hidden"><div id="photoPreviewGrid" class="photo-preview-grid"></div></div>
-        <label class="full">料理名・食材（わかる範囲で）<textarea id="mealDescription" rows="2" placeholder="例：ご飯、焼き鮭、味噌汁"></textarea></label>
+        <label class="full">料理名・食材・量（わかる範囲で）<textarea id="mealDescription" rows="2" placeholder="例：ご飯小盛り（約120g）、焼き鮭、味噌汁"></textarea></label>
         <label class="full">油・調味料のメモ<textarea id="seasoningNote" rows="2" placeholder="例：サラダ油 小さじ2、醤油 小さじ1"></textarea></label>
         <div id="seasoningAddedBox" class="nutrition-result full hidden" aria-live="polite"></div>
-        <div class="full callout">選んだ写真は同じ食事の別角度としてまとめて分析します。スマートフォンの大きな写真は自動で小さくします（最大4枚・合計8MB）。「写真を分析」を押すと写真・料理名/食材・調味料メモがCloudflare AIへ送信されます。AI利用でCloudflareの料金が発生する場合があります。推定値は目安なので、内容を確認・修正してから保存してください。</div>
+        <div class="full callout">食事全体が明るくはっきり写る写真を選び、分かれば料理名・量・材料も入力してください。複数枚は一食分として重複を避けて分析します。写真だけでは量や調理油は確定できないため、推定した食材と量の目安も表示します。スマートフォンの大きな写真は自動で小さくします（最大4枚・合計8MB）。写真・料理メモ・調味料メモはCloudflare AIへ送信され、利用量によって料金が発生する場合があります。推定値を確認・修正してから保存してください。</div>
         <div class="button-row full"><button type="button" id="analyzeBtn" class="secondary">写真を分析</button><button type="submit">食事を保存</button></div>
         <div id="nutritionResult" class="nutrition-result full hidden" aria-live="polite"></div>
         <p id="mealMessage" class="message full" aria-live="polite"></p>
