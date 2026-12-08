@@ -21,6 +21,10 @@ const MAX_MEAL_PHOTO_BYTES = 8 * 1024 * 1024;
 const MAX_MEAL_PHOTO_FILE_BYTES = 2 * 1024 * 1024;
 let photoPreviewUrls = [];
 let preparedMealPhotos = [];
+let photoLibraryItems = [];
+let photoLibrarySignedUrls = new Map();
+let photoLibraryLoadedAt = 0;
+let photoLibraryRequest = null;
 const CARB_GOAL_KEY = "diabetes-support-carb-goal-v1";
 /* 調味料の早見データ。100gあたりの炭水化物（≒糖質：調味料は食物繊維がほぼ0）とカロリー、
    小さじ1・大さじ1の重さ（g）。日本食品標準成分表（八訂）増補2023年をもとにした目安で、
@@ -64,7 +68,10 @@ function setActiveTab(name) {
   document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
   document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("hidden", p.id !== `tab-${name}`));
 }
-document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => setActiveTab(b.dataset.tab)));
+document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => {
+  setActiveTab(b.dataset.tab);
+  if (b.dataset.tab === "photos") loadPhotoLibrary();
+}));
 
 function explainAuthError(error) {
   const code = String(error?.code || error?.name || "").toLowerCase();
@@ -514,6 +521,7 @@ async function deleteRecord(table,id) {
   await loadRecords();
 }
 function renderAll() {
+  photoLibraryLoadedAt = 0;
   const today = new Date().toLocaleDateString("sv-SE");
   const todayMeals=meals.filter(m => String(m.eaten_at).slice(0,10)===today);
   $("mealCount").textContent=`${todayMeals.length}件`;
@@ -536,6 +544,7 @@ function renderAll() {
     ...bodyRecords.map(r=>({kind:"体組成",date:r.measured_at,title:`体重：${r.weight_kg} kg`,detail:`体脂肪率 ${r.body_fat_pct??"未記録"}% · 筋肉量 ${r.muscle_kg??"未記録"} kg ${r.note||""}`,id:r.id,table:"body_records"}))
   ].sort((a,b)=>new Date(b.date)-new Date(a.date)).slice(0,60);
   renderCharts();
+  if (!$("tab-photos").classList.contains("hidden")) loadPhotoLibrary(true);
   const list=$("historyList"); list.innerHTML="";
   if(!items.length){list.innerHTML='<p class="muted">記録はまだありません。</p>';return;}
   for(const item of items){
@@ -548,6 +557,95 @@ function renderAll() {
     el.append(main,del);list.append(el);
   }
 }
+
+function getMealPhotoPaths(meal) {
+  const value = meal?.photo_path;
+  if (Array.isArray(value)) return value.filter(path => typeof path === "string" && path.trim());
+  if (typeof value !== "string" || !value.trim()) return [];
+  try {
+    const parsed = JSON.parse(value);
+    if (Array.isArray(parsed)) return parsed.filter(path => typeof path === "string" && path.trim());
+    return typeof parsed === "string" && parsed.trim() ? [parsed] : [];
+  } catch { return [value]; }
+}
+
+async function loadPhotoLibrary(force = false) {
+  const message = $("photoLibraryMessage"), grid = $("photoLibraryGrid");
+  if (!db || !currentUser) { message.textContent = "写真を見るにはログインしてください。"; grid.replaceChildren(); return; }
+  const items = meals.flatMap(meal => getMealPhotoPaths(meal).map(path => ({meal,path})))
+    .sort((a,b) => new Date(b.meal.eaten_at) - new Date(a.meal.eaten_at));
+  photoLibraryItems = items;
+  if (!items.length) {
+    photoLibrarySignedUrls = new Map();
+    message.textContent = "保存済みの写真はありません。写真付きの食事を保存すると、ここに表示されます。";
+    grid.replaceChildren();
+    return;
+  }
+  const expired = Date.now() - photoLibraryLoadedAt > 50 * 60 * 1000;
+  if (!force && !expired && photoLibrarySignedUrls.size) { renderPhotoLibrary(); return; }
+  if (photoLibraryRequest) return photoLibraryRequest;
+  message.textContent = "写真を読み込んでいます…";
+  photoLibraryRequest = (async () => {
+    try {
+      const bucket = db.storage.from("meal-photos"), urls = new Map();
+      const paths = [...new Set(items.map(item => item.path))];
+      for (let index = 0; index < paths.length; index += 100) {
+        const {data,error} = await bucket.createSignedUrls(paths.slice(index,index+100),3600);
+        if (error) throw error;
+        for (const result of data || []) if (result.path && result.signedUrl) urls.set(result.path,result.signedUrl);
+      }
+      if (!urls.size) throw new Error("No accessible photo objects were returned.");
+      photoLibrarySignedUrls = urls;
+      photoLibraryLoadedAt = Date.now();
+      renderPhotoLibrary();
+    } catch (error) {
+      console.error("Photo library could not load.", error);
+      message.textContent = "写真ライブラリを読み込めません。Supabase SQL Editorで meal-photos バケットと権限を設定してください。";
+      grid.replaceChildren();
+    } finally { photoLibraryRequest = null; }
+  })();
+  return photoLibraryRequest;
+}
+
+function renderPhotoLibrary() {
+  const grid = $("photoLibraryGrid"), message = $("photoLibraryMessage");
+  const query = $("photoLibrarySearch").value.trim().toLocaleLowerCase("ja-JP");
+  const mealType = $("photoLibraryMealType").value;
+  const filtered = photoLibraryItems.filter(({meal}) => {
+    const searchable = [meal.dish_name,meal.description,meal.meal_type,meal.seasoning_note].join(" ").toLocaleLowerCase("ja-JP");
+    return (!query || searchable.includes(query)) && (!mealType || meal.meal_type === mealType);
+  });
+  grid.replaceChildren();
+  if (!photoLibraryItems.length) { message.textContent = "保存済みの写真はありません。写真付きの食事を保存すると、ここに表示されます。"; return; }
+  if (!filtered.length) { message.textContent = "条件に合う写真はありません。"; return; }
+  const cards = document.createDocumentFragment();
+  for (const {meal,path} of filtered) {
+    const url = photoLibrarySignedUrls.get(path);
+    if (!url) continue;
+    const card = document.createElement("article"); card.className = "photo-library-card";
+    const open = document.createElement("button"); open.type = "button"; open.className = "photo-library-open";
+    open.setAttribute("aria-label",`${meal.dish_name || meal.meal_type || "食事"}の写真を拡大`);
+    const image = document.createElement("img"); image.src = url; image.alt = meal.dish_name || "保存した食事写真"; image.loading = "lazy";
+    open.append(image);
+    open.addEventListener("click",() => {
+      $("photoViewerImage").src = url;
+      $("photoViewerCaption").textContent = `${new Date(meal.eaten_at).toLocaleString("ja-JP")} · ${meal.meal_type || "食事"} · ${meal.dish_name || meal.description || "食事"} · ${num(meal.calories_kcal)} kcal`;
+      $("photoViewer").showModal();
+    });
+    const caption = document.createElement("div"); caption.className = "photo-library-caption";
+    const title = document.createElement("strong"); title.textContent = meal.dish_name || meal.description || meal.meal_type || "食事";
+    const meta = document.createElement("span"); meta.textContent = `${new Date(meal.eaten_at).toLocaleDateString("ja-JP")} · ${num(meal.calories_kcal)} kcal`;
+    caption.append(title,meta); card.append(open,caption); cards.append(card);
+  }
+  grid.append(cards);
+  const visibleCount = grid.childElementCount;
+  message.textContent = visibleCount ? `${visibleCount}枚を表示中 · 写真は非公開リンクで読み込んでいます。` : "写真を表示できません。バケットの閲覧権限と保存パスを確認してください。";
+}
+
+$("photoLibrarySearch").addEventListener("input",renderPhotoLibrary);
+$("photoLibraryMealType").addEventListener("change",renderPhotoLibrary);
+$("photoLibraryRefresh").addEventListener("click",() => loadPhotoLibrary(true));
+$("photoViewer").addEventListener("close",() => { $("photoViewerImage").removeAttribute("src"); });
 
 function renderCharts() {
   const glucose=glucoseRecords.map(record=>({date:record.measured_at,value:Number(record.glucose_mg_dl)}));

@@ -52,6 +52,7 @@
       <button class="tab" data-tab="body">体重・体組成</button>
       <button class="tab" data-tab="reminders">通知設定</button>
       <button class="tab" data-tab="history">記録一覧</button>
+      <button class="tab" data-tab="photos">写真ライブラリ</button>
     </nav>
 
     <section id="tab-food" class="panel tab-panel">
@@ -159,9 +160,24 @@
       </section>
       <div id="historyList" class="history-list"><p class="muted">記録はまだありません。</p></div>
     </section>
+    <section id="tab-photos" class="panel tab-panel hidden">
+      <div class="section-head"><div><p class="eyebrow">YOUR PHOTO LIBRARY</p><h2>写真ライブラリ</h2></div><button id="photoLibraryRefresh" class="secondary" type="button">更新</button></div>
+      <p class="muted">食事記録に保存した写真を新しい順に表示します。写真は非公開で、ログイン中の本人だけが閲覧できます。</p>
+      <div class="photo-library-filters">
+        <label>料理名・メモで検索<input id="photoLibrarySearch" type="search" placeholder="例：カツ弁当"></label>
+        <label>食事の種類<select id="photoLibraryMealType"><option value="">すべて</option><option>朝食</option><option>昼食</option><option>夕食</option><option>間食</option></select></label>
+      </div>
+      <p id="photoLibraryMessage" class="message" aria-live="polite">写真を読み込んでいます。</p>
+      <div id="photoLibraryGrid" class="photo-library-grid"></div>
+    </section>
     <p class="safety-note">このアプリは記録・振り返りを支援するもので、診断や治療の代わりではありません。食事目標・血糖値の目標・薬やインスリンの調整は、医療従事者と相談してください。</p>
   </div>
 </main>
+<dialog id="photoViewer" class="photo-viewer">
+  <form method="dialog"><button class="photo-viewer-close" aria-label="閉じる">閉じる</button></form>
+  <img id="photoViewerImage" alt="食事の写真を拡大表示">
+  <p id="photoViewerCaption"></p>
+</dialog>
 <footer>糖尿病改善サポート · 日々の記録を無理なく続けるために</footer>
 <script src="app.js"></script>
 </body>
