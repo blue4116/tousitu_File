@@ -129,16 +129,31 @@ function normalizeNutrition(value) {
     const step = key === "calories_kcal" ? 10 : 1;
     return Math.round(n / step) * step;
   };
+  const optionalCalories = Number(value?.calories_kcal);
   const dishName = typeof value?.dish_name === "string" ? value.dish_name.trim().slice(0, 120) : "";
-  const notes = typeof value?.notes === "string" ? value.notes.trim().slice(0, 800) : "";
+  let notes = typeof value?.notes === "string" ? value.notes.trim().slice(0, 800) : "";
   if (!dishName) throw new Error("AI did not identify a dish");
+  const carbs = numeric("carbs_g", 3000);
+  const protein = numeric("protein_g", 3000);
+  const fat = numeric("fat_g", 3000);
+  const fiber = numeric("fiber_g", 3000);
+  // If the vision model omits or zeroes the calorie field, derive an estimate
+  // from its macro estimates so the result can still be reviewed and saved.
+  const fallbackCalories = Math.round((
+    Math.max(0, carbs - fiber) * 4 + fiber * 2 + protein * 4 + fat * 9
+  ) / 10) * 10;
+  const hasCalories = Number.isFinite(optionalCalories) && optionalCalories > 0 && optionalCalories <= 20000;
+  const calories = hasCalories ? Math.round(optionalCalories / 10) * 10 : fallbackCalories;
+  if (!hasCalories) {
+    notes = [notes, "AIがカロリー値を返さなかったため、炭水化物・食物繊維・たんぱく質・脂質の推定値から概算しました。"].filter(Boolean).join(" ").slice(0, 800);
+  }
   return {
     dish_name: dishName,
-    calories_kcal: numeric("calories_kcal", 20000),
-    carbs_g: numeric("carbs_g", 3000),
-    protein_g: numeric("protein_g", 3000),
-    fat_g: numeric("fat_g", 3000),
-    fiber_g: numeric("fiber_g", 3000),
+    calories_kcal: calories,
+    carbs_g: carbs,
+    protein_g: protein,
+    fat_g: fat,
+    fiber_g: fiber,
     notes: [notes, "写真からの概算です。量・材料・調理油は写真だけでは確定できません。保存前に確認してください。"].filter(Boolean).join(" ")
   };
 }
@@ -177,23 +192,33 @@ async function analyzeFood(request, env) {
     seasoningNote ? `利用者の調味料メモ（推定値に含めない）: ${seasoningNote}` : ""
   ].filter(Boolean).join("\n");
 
+  let failureStage = "写真をAIへ送信中";
   try {
     const imageParts = await Promise.all(photos.map(async photo => ({
       type: "image_url",
       image_url: { url: `data:${photo.type};base64,${bytesToBase64(new Uint8Array(await photo.arrayBuffer()))}` }
     })));
+    failureStage = "Workers AIで画像を解析中";
     const result = await env.AI.run("@cf/qwen/qwen3.8-27b", {
       messages: [
         { role: "system", content: "画像で分かることと推測を区別し、分量が不明な場合は不確かさを明示してください。" },
         { role: "user", content: [{ type: "text", text: prompt }, ...imageParts] }
       ],
-      max_tokens: 900,
+      response_format: { type: "json_object" },
+      reasoning_effort: "low",
+      max_tokens: 1200,
       temperature: 0.1
     });
+    failureStage = "AIの回答を栄養データに変換中";
     return json(normalizeNutrition(parseModelJson(result)));
   } catch (error) {
-    console.error("Food analysis failed", error instanceof Error ? error.message : "unknown error");
-    return json({ error: "写真の分析に失敗しました。時間をおいて再度お試しください。" }, 502);
+    const requestId = crypto.randomUUID();
+    const detail = error instanceof Error ? error.message : "unknown error";
+    console.error(`[photo-analysis:${requestId}] ${failureStage}: ${detail}`);
+    return json({
+      error: `写真の分析に失敗しました。時間をおいて再度お試しください。（受付番号: ${requestId}）`,
+      request_id: requestId
+    }, 502);
   }
 }
 

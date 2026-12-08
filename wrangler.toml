@@ -9,3 +9,9 @@ database_id = "25df7ec2-841d-4a55-bdec-6366866681b5"
 
 [ai]
 binding = "AI"
+
+[observability.logs]
+enabled = true
+invocation_logs = true
+head_sampling_rate = 1
+persist = true
