@@ -10,7 +10,7 @@
   <title>糖尿病改善サポート</title>
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=20261211-history">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
@@ -151,13 +151,23 @@
       <div class="section-head"><div><p class="eyebrow">YOUR RECORDS</p><h2>最近の記録</h2></div><button id="refreshBtn" class="secondary">更新</button></div>
       <section class="charts-section" aria-labelledby="chartsHeading">
         <h3 id="chartsHeading">記録のグラフ</h3>
-        <p class="muted">記録した順番ではなく、測定日時の古いものから新しいものへ並べて表示します。</p>
+        <p class="muted">記録した順番ではなく、測定日時の古いものから新しいものへ並べて表示します。カロリーは記録した食事の合計、BMIは体重 ÷ 身長 ÷ 身長の参考値です。AIの栄養値は目安です。</p>
         <div class="chart-grid">
           <div id="glucoseChart" class="chart-card"></div>
           <div id="weightChart" class="chart-card"></div>
+          <div id="bmiChart" class="chart-card"></div>
           <div id="carbsChart" class="chart-card chart-card-wide"></div>
+          <div id="caloriesChart" class="chart-card chart-card-wide"></div>
         </div>
       </section>
+      <div class="history-filters" aria-label="記録の絞り込み">
+        <label>開始日<input id="historyFrom" type="date"></label>
+        <label>終了日<input id="historyTo" type="date"></label>
+        <label>種類<select id="historyKind"><option value="">すべて</option><option>食事</option><option>血糖値</option><option>体組成</option></select></label>
+        <label>料理名・メモ<input id="historySearch" type="search" placeholder="記録内容を検索"></label>
+        <button id="historyFilterClear" class="secondary" type="button">絞り込みを解除</button>
+      </div>
+      <p id="historyCount" class="muted" aria-live="polite"></p>
       <div id="historyList" class="history-list"><p class="muted">記録はまだありません。</p></div>
     </section>
     <section id="tab-photos" class="panel tab-panel hidden">
@@ -179,6 +189,6 @@
   <p id="photoViewerCaption"></p>
 </dialog>
 <footer>糖尿病改善サポート · 日々の記録を無理なく続けるために</footer>
-<script src="app.js"></script>
+<script src="app.js?v=20261211-history"></script>
 </body>
 </html>

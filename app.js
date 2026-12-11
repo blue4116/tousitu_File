@@ -495,15 +495,15 @@ $("glucoseForm").addEventListener("submit", async e => {
   },"glucoseMessage");
 });
 function updateBmi() {
-  const h=Number($("height").value)/100,w=Number($("weight").value);
-  $("bmiResult").textContent = h>0 && w>0 ? `BMI：約${(w/(h*h)).toFixed(1)}（参考値）` : "BMI：身長と体重を入力すると計算します。";
+  const cm=Number($("height").value) || getKnownHeightCm(), h=cm/100,w=Number($("weight").value);
+  $("bmiResult").textContent = h>0 && w>0 ? `BMI：約${(w/(h*h)).toFixed(1)}（参考値${$("height").value ? "" : "・前回の身長を使用"}）` : "BMI：身長と体重を入力すると計算します。身長は前回の記録から引き継げます。";
 }
 $("height").addEventListener("input",updateBmi); $("weight").addEventListener("input",updateBmi);
 $("bodyForm").addEventListener("submit", async e => {
   e.preventDefault();
   const payload={
     measured_at:new Date($("bodyAt").value).toISOString(),
-    height_cm:optionalNum("height"), weight_kg:Number($("weight").value),
+    height_cm:optionalNum("height") || getKnownHeightCm(), weight_kg:Number($("weight").value),
     body_fat_pct:optionalNum("bodyFat"), muscle_kg:optionalNum("muscle"),
     water_pct:optionalNum("water"), visceral_fat_level:optionalNum("visceral"),
     note:$("bodyNote").value.trim()
@@ -513,6 +513,10 @@ $("bodyForm").addEventListener("submit", async e => {
   }
 });
 function optionalNum(id) { const v=$(id).value.trim(); return v===""?null:Number(v); }
+function getKnownHeightCm() {
+  return [...bodyRecords].sort((a,b)=>Date.parse(b.measured_at)-Date.parse(a.measured_at))
+    .map(record=>Number(record.height_cm)).find(height=>Number.isFinite(height)&&height>=50&&height<=250) || null;
+}
 
 async function deleteRecord(table,id) {
   if (!confirm("この記録を削除しますか？")) return;
@@ -539,15 +543,22 @@ function renderAll() {
   $("latestGlucose").textContent=glucoseRecords[0]?glucoseRecords[0].glucose_mg_dl:"未記録";
   $("latestWeight").textContent=bodyRecords[0]?bodyRecords[0].weight_kg:"未記録";
   const items=[
-    ...meals.map(r=>({kind:"食事",date:r.eaten_at,title:`${r.meal_type}：${r.dish_name||r.description||"食事"}`,detail:`${num(r.calories_kcal)} kcal · 炭水化物 ${num(r.carbs_g)} g${r.seasoning_note?" · 調味料："+r.seasoning_note:""}`,id:r.id,table:"meals"})),
+    ...meals.map(r=>({kind:"食事",date:r.eaten_at,title:`${r.meal_type}：${r.dish_name||r.description||"食事"}`,detail:`${num(r.calories_kcal)} kcal · 炭水化物 ${num(r.carbs_g)} g${r.seasoning_note?" · 調味料："+r.seasoning_note:""}${r.estimate_notes?" · "+r.estimate_notes:""}`,id:r.id,table:"meals"})),
     ...glucoseRecords.map(r=>({kind:"血糖値",date:r.measured_at,title:`血糖値：${r.glucose_mg_dl} mg/dL`,detail:`${r.timing||""} · ${r.related_meal||""} ${r.note||""}`,id:r.id,table:"glucose_records"})),
-    ...bodyRecords.map(r=>({kind:"体組成",date:r.measured_at,title:`体重：${r.weight_kg} kg`,detail:`体脂肪率 ${r.body_fat_pct??"未記録"}% · 筋肉量 ${r.muscle_kg??"未記録"} kg ${r.note||""}`,id:r.id,table:"body_records"}))
-  ].sort((a,b)=>new Date(b.date)-new Date(a.date)).slice(0,60);
+    ...bodyRecords.map(r=>({kind:"体組成",date:r.measured_at,title:`体重：${r.weight_kg} kg`,detail:`BMI ${calculateBmi(r.weight_kg,r.height_cm||getKnownHeightCm())??"算出不可"} · 体脂肪率 ${r.body_fat_pct??"未記録"}% · 筋肉量 ${r.muscle_kg??"未記録"} kg ${r.note||""}`,id:r.id,table:"body_records"}))
+  ].sort((a,b)=>new Date(b.date)-new Date(a.date));
   renderCharts();
   if (!$("tab-photos").classList.contains("hidden")) loadPhotoLibrary(true);
   const list=$("historyList"); list.innerHTML="";
-  if(!items.length){list.innerHTML='<p class="muted">記録はまだありません。</p>';return;}
-  for(const item of items){
+  const from=$("historyFrom").value, to=$("historyTo").value, kind=$("historyKind").value;
+  const query=$("historySearch").value.trim().toLocaleLowerCase("ja-JP");
+  const filtered=items.filter(item=>{
+    const day=new Date(item.date).toLocaleDateString("sv-SE");
+    return (!from||day>=from)&&(!to||day<=to)&&(!kind||item.kind===kind)&&(!query||`${item.title} ${item.detail}`.toLocaleLowerCase("ja-JP").includes(query));
+  });
+  $("historyCount").textContent=`${filtered.length}件を表示中（全${items.length}件）`;
+  if(!filtered.length){list.innerHTML=items.length?'<p class="muted">条件に合う記録はありません。</p>':'<p class="muted">記録はまだありません。</p>';return;}
+  for(const item of filtered){
     const el=document.createElement("article");el.className="history-item";
     const main=document.createElement("div");main.className="item-main";
     const h=document.createElement("h3");h.textContent=`${item.kind} · ${item.title}`;
@@ -557,6 +568,17 @@ function renderAll() {
     el.append(main,del);list.append(el);
   }
 }
+function calculateBmi(weightKg,heightCm) {
+  const weight=Number(weightKg),height=Number(heightCm)/100;
+  return weight>0&&height>0?Number((weight/(height*height)).toFixed(1)):null;
+}
+$("historyFrom").addEventListener("input",renderAll);
+$("historyTo").addEventListener("input",renderAll);
+$("historyKind").addEventListener("change",renderAll);
+$("historySearch").addEventListener("input",renderAll);
+$("historyFilterClear").addEventListener("click",()=>{
+  $("historyFrom").value="";$("historyTo").value="";$("historyKind").value="";$("historySearch").value="";renderAll();
+});
 
 function getMealPhotoPaths(meal) {
   const value = meal?.photo_path;
@@ -634,7 +656,7 @@ function renderPhotoLibrary() {
     });
     const caption = document.createElement("div"); caption.className = "photo-library-caption";
     const title = document.createElement("strong"); title.textContent = meal.dish_name || meal.description || meal.meal_type || "食事";
-    const meta = document.createElement("span"); meta.textContent = `${new Date(meal.eaten_at).toLocaleDateString("ja-JP")} · ${num(meal.calories_kcal)} kcal`;
+    const meta = document.createElement("span"); meta.textContent = `${new Date(meal.eaten_at).toLocaleDateString("ja-JP")} · ${meal.meal_type||"食事"} · ${num(meal.calories_kcal)} kcal · 炭水化物 ${fmt1(meal.carbs_g)} g`;
     caption.append(title,meta); card.append(open,caption); cards.append(card);
   }
   grid.append(cards);
@@ -650,17 +672,23 @@ $("photoViewer").addEventListener("close",() => { $("photoViewerImage").removeAt
 function renderCharts() {
   const glucose=glucoseRecords.map(record=>({date:record.measured_at,value:Number(record.glucose_mg_dl)}));
   const weight=bodyRecords.map(record=>({date:record.measured_at,value:Number(record.weight_kg)}));
+  const bmi=bodyRecords.map(record=>({date:record.measured_at,value:calculateBmi(record.weight_kg,record.height_cm||getKnownHeightCm())})).filter(point=>point.value!==null);
   const carbsByDay=new Map();
+  const caloriesByDay=new Map();
   for(const meal of meals){
     const time=Date.parse(meal.eaten_at);
     if(!Number.isFinite(time)) continue;
     const day=new Date(time).toLocaleDateString("sv-SE");
     carbsByDay.set(day,(carbsByDay.get(day)||0)+num(meal.carbs_g));
+    caloriesByDay.set(day,(caloriesByDay.get(day)||0)+num(meal.calories_kcal));
   }
   const dailyCarbs=Array.from(carbsByDay,([date,value])=>({date,value}));
+  const dailyCalories=Array.from(caloriesByDay,([date,value])=>({date,value}));
   renderTimeSeriesChart("glucoseChart",glucose,{title:"血糖値",unit:"mg/dL",color:"#c45b42",empty:"血糖値の記録がまだありません。"});
   renderTimeSeriesChart("weightChart",weight,{title:"体重",unit:"kg",color:"#287b68",empty:"体重の記録がまだありません。"});
+  renderTimeSeriesChart("bmiChart",bmi,{title:"BMI",unit:"",color:"#8a65a8",empty:"身長と体重がそろった記録から表示します。"});
   renderTimeSeriesChart("carbsChart",dailyCarbs,{title:"1日の炭水化物",unit:"g",color:"#4977a8",empty:"食事の記録がまだありません。",wide:true});
+  renderTimeSeriesChart("caloriesChart",dailyCalories,{title:"1日の摂取カロリー（記録分）",unit:"kcal",color:"#d18a36",empty:"食事の記録がまだありません。",wide:true});
 }
 
 function renderTimeSeriesChart(containerId,source,options) {
