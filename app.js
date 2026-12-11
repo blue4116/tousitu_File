@@ -295,6 +295,7 @@ $("mealPhoto").addEventListener("change", async () => {
   $("photoPreviewWrap").classList.remove("hidden");
   analysisResult = null;
   $("nutritionResult").classList.add("hidden");
+  renderMealReview();
   setMessage("mealMessage",`${files.length}枚を準備しました（合計 ${Math.ceil(files.reduce((sum,file)=>sum+file.size,0)/1024)}KB）。`);
 });
 $("analyzeBtn").addEventListener("click", async () => {
@@ -338,7 +339,35 @@ function renderAnalysis(d) {
     <label>炭水化物修正（g）<input id="editCarbs" type="number" min="0" max="3000" step="0.1" value="${num(d.carbs_g)}"></label>
     <label>たんぱく質修正（g）<input id="editProtein" type="number" min="0" max="3000" step="0.1" value="${num(d.protein_g)}"></label>
     <label>脂質修正（g）<input id="editFat" type="number" min="0" max="3000" step="0.1" value="${num(d.fat_g)}"></label>
-    <p class="muted">調味料メモの追加分がAI結果に含まれているか、分析結果の注意書きを確認してください。二重計上を避けてください。</p>`;
+    <p class="muted">調味料メモはAI推定に含めず、換算で追加した分は登録前の合計に加算します。</p>`;
+  ["editCalories","editCarbs","editProtein","editFat"].forEach(id=>$(id).addEventListener("input",renderMealReview));
+  renderMealReview();
+}
+function renderMealReview() {
+  const box=$("mealReview"), manual=$("manualNutrition");
+  if(!box) return;
+  const isAi=!!analysisResult;
+  if(manual) manual.disabled=isAi;
+  const base={
+    calories:isAi?num($("editCalories")?.value ?? analysisResult.calories_kcal):num($("manualCalories").value),
+    carbs:isAi?num($("editCarbs")?.value ?? analysisResult.carbs_g):num($("manualCarbs").value),
+    protein:isAi?num($("editProtein")?.value ?? analysisResult.protein_g):num($("manualProtein").value),
+    fat:isAi?num($("editFat")?.value ?? analysisResult.fat_g):num($("manualFat").value),
+    fiber:isAi?num(analysisResult.fiber_g):0
+  };
+  const added={
+    calories:pendingSeasonings.reduce((sum,item)=>sum+item.calories,0),
+    carbs:pendingSeasonings.reduce((sum,item)=>sum+item.carbs,0)
+  };
+  const totalCalories=base.calories+added.calories,totalCarbs=base.carbs+added.carbs;
+  const hasCalories=isAi||$("manualCalories").value.trim()!=="";
+  $("saveMealBtn").disabled=!hasCalories;
+  box.innerHTML=`<h3>登録前の栄養確認</h3>
+    <p class="review-total">登録予定：<strong>${Math.round(totalCalories)} kcal</strong> ／ 炭水化物 <strong>${fmt1(totalCarbs)} g</strong></p>
+    <p>たんぱく質 ${fmt1(base.protein)} g ／ 脂質 ${fmt1(base.fat)} g ／ 食物繊維 ${fmt1(base.fiber)} g</p>
+    <p class="muted">内訳：料理 ${Math.round(base.calories)} kcal${added.calories?` ＋ 調味料換算 ${Math.round(added.calories)} kcal`:""}。${isAi?"AIの推定値は目安です。":""}</p>
+    ${!hasCalories?'<p class="review-warning">料理のカロリーはまだ計算されていません。写真を分析するか、「写真分析を使わない場合」にカロリーを入力してください。カロリーを確認すると保存できます。</p>':""}
+    ${added.calories?'<p class="muted">調味料換算分は料理の値に加算しています。</p>':""}`;
 }
 function num(v) { const n = Number(v); return Number.isFinite(n) && n >= 0 ? n : 0; }
 function fmt1(v) { return String(Math.round(num(v) * 10) / 10); }
@@ -389,10 +418,10 @@ function renderSeasoningAddedBox() {
     const li = document.createElement("li"); li.textContent = p.line; ul.append(li);
   }
   const total = document.createElement("p");
-  total.innerHTML = `<strong>合計：糖質 約${fmt1(totalCarbs)}g ／ ${Math.round(totalCalories)} kcal</strong><br>写真のAI推定を使っていない場合は、保存時にこの分が食事の糖質・カロリーに加算されます。AI推定を使った場合は二重計上を避けるため加算されません。`;
+  total.innerHTML = `<strong>合計：糖質 約${fmt1(totalCarbs)}g ／ ${Math.round(totalCalories)} kcal</strong><br>登録前の確認欄に料理分と合わせた合計を表示します。`;
   const clear = document.createElement("button");
   clear.type = "button"; clear.className = "secondary"; clear.textContent = "調味料の追加を全部消す";
-  clear.addEventListener("click", () => { pendingSeasonings = []; renderSeasoningAddedBox(); });
+  clear.addEventListener("click", () => { pendingSeasonings = []; renderSeasoningAddedBox(); renderMealReview(); });
   box.append(h, ul, total, clear);
 }
 function initCarbsTab() {
@@ -415,6 +444,7 @@ function initCarbsTab() {
     const note = $("seasoningNote");
     note.value = note.value.trim() ? `${note.value.trim()}\n${line}` : line;
     renderSeasoningAddedBox();
+    renderMealReview();
     setMessage("seasoningMessage", "食事記録に追加しました。食事記録タブで内容を確認して保存してください。");
     setActiveTab("food");
   });
@@ -434,6 +464,10 @@ function initCarbsTab() {
   });
 }
 function escapeHtml(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+$("manualCalories").addEventListener("input",renderMealReview);
+$("manualCarbs").addEventListener("input",renderMealReview);
+$("manualProtein").addEventListener("input",renderMealReview);
+$("manualFat").addEventListener("input",renderMealReview);
 
 $("mealForm").addEventListener("submit", async e => {
   e.preventDefault();
@@ -458,13 +492,15 @@ $("mealForm").addEventListener("submit", async e => {
     }
   }
   const result = analysisResult || {};
-  // 調味料換算の分は、AI推定を使っていないときだけ加算する（二重計上を避ける）。
-  const seasoningCarbs = analysisResult ? 0 : pendingSeasonings.reduce((s, p) => s + p.carbs, 0);
-  const seasoningCalories = analysisResult ? 0 : pendingSeasonings.reduce((s, p) => s + p.calories, 0);
-  const calories = ($("editCalories") ? num($("editCalories").value) : num(result.calories_kcal)) + seasoningCalories;
-  const carbs = ($("editCarbs") ? num($("editCarbs").value) : num(result.carbs_g)) + seasoningCarbs;
-  const protein = $("editProtein") ? num($("editProtein").value) : num(result.protein_g);
-  const fat = $("editFat") ? num($("editFat").value) : num(result.fat_g);
+  // AIプロンプトでは調味料換算分を栄養値に含めないため、写真分析の有無にかかわらず加算する。
+  const seasoningCarbs = pendingSeasonings.reduce((s, p) => s + p.carbs, 0);
+  const seasoningCalories = pendingSeasonings.reduce((s, p) => s + p.calories, 0);
+  const baseCalories = analysisResult ? num($("editCalories").value) : num($("manualCalories").value);
+  const baseCarbs = analysisResult ? num($("editCarbs").value) : num($("manualCarbs").value);
+  const calories = baseCalories + seasoningCalories;
+  const carbs = baseCarbs + seasoningCarbs;
+  const protein = analysisResult ? num($("editProtein").value) : num($("manualProtein").value);
+  const fat = analysisResult ? num($("editFat").value) : num($("manualFat").value);
   const payload = {
     eaten_at:new Date($("mealAt").value).toISOString(),
     meal_type:$("mealType").value,
@@ -479,7 +515,7 @@ $("mealForm").addEventListener("submit", async e => {
   };
   if (await insertRecord("meals",payload,"mealMessage")) {
     $("mealForm").reset(); preparedMealPhotos=[]; $("mealAt").value=localDateTimeValue(); clearPhotoPreviews(); $("photoPreviewWrap").classList.add("hidden"); $("nutritionResult").classList.add("hidden"); analysisResult=null;
-    pendingSeasonings = []; renderSeasoningAddedBox();
+    pendingSeasonings = []; renderSeasoningAddedBox(); renderMealReview();
   } else if (uploadedPhotoPaths.length) {
     await removeUploadedPhotos(photoBucket,uploadedPhotoPaths);
   }
@@ -781,6 +817,7 @@ function startReminderLoop() {
 }
 fillReminders();
 initCarbsTab();
+renderMealReview();
 
 /* Android install prompt and iPhone Safari home-screen guidance. */
 let installPromptEvent = null;

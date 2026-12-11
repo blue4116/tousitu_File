@@ -10,7 +10,7 @@
   <title>糖尿病改善サポート</title>
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="style.css?v=20261211-history">
+  <link rel="stylesheet" href="style.css?v=20261211-meal-review">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
@@ -64,10 +64,17 @@
         <div id="photoPreviewWrap" class="full hidden"><div id="photoPreviewGrid" class="photo-preview-grid"></div></div>
         <label class="full">料理名・食材・量（わかる範囲で）<textarea id="mealDescription" rows="2" placeholder="例：ご飯小盛り（約120g）、焼き鮭、味噌汁"></textarea></label>
         <label class="full">油・調味料のメモ<textarea id="seasoningNote" rows="2" placeholder="例：サラダ油 小さじ2、醤油 小さじ1"></textarea></label>
+        <fieldset id="manualNutrition" class="manual-nutrition full"><legend>写真分析を使わない場合（任意）</legend><p class="muted">食品表示や手元の計算値を入力できます。写真分析を行った場合はAIの値が使われます。</p><div class="manual-nutrition-fields">
+          <label>カロリー（kcal）<input id="manualCalories" type="number" min="0" max="20000" step="1" placeholder="例：520"></label>
+          <label>炭水化物（g）<input id="manualCarbs" type="number" min="0" max="3000" step="0.1" placeholder="例：65"></label>
+          <label>たんぱく質（g）<input id="manualProtein" type="number" min="0" max="3000" step="0.1" placeholder="例：22"></label>
+          <label>脂質（g）<input id="manualFat" type="number" min="0" max="3000" step="0.1" placeholder="例：18"></label>
+        </div></fieldset>
         <div id="seasoningAddedBox" class="nutrition-result full hidden" aria-live="polite"></div>
         <div class="full callout">食事全体が明るくはっきり写る写真を選び、分かれば料理名・量・材料も入力してください。複数枚は一食分として重複を避けて分析します。写真だけでは量や調理油は確定できないため、推定した食材と量の目安も表示します。スマートフォンの大きな写真は自動で小さくします（最大4枚・合計8MB）。写真・料理メモ・調味料メモはCloudflare AIへ送信され、利用量によって料金が発生する場合があります。推定値を確認・修正してから保存してください。</div>
-        <div class="button-row full"><button type="button" id="analyzeBtn" class="secondary">写真を分析</button><button type="submit">食事を保存</button></div>
         <div id="nutritionResult" class="nutrition-result full hidden" aria-live="polite"></div>
+        <section id="mealReview" class="meal-review full" aria-live="polite"></section>
+        <div class="button-row full"><button type="button" id="analyzeBtn" class="secondary">写真を分析</button><button type="submit" id="saveMealBtn">確認した内容で保存</button></div>
         <p id="mealMessage" class="message full" aria-live="polite"></p>
       </form>
     </section>
@@ -189,6 +196,6 @@
   <p id="photoViewerCaption"></p>
 </dialog>
 <footer>糖尿病改善サポート · 日々の記録を無理なく続けるために</footer>
-<script src="app.js?v=20261211-history"></script>
+<script src="app.js?v=20261211-meal-review"></script>
 </body>
 </html>
